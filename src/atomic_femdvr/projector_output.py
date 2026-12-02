@@ -6,7 +6,7 @@ import numpy as np
 from atomic_femdvr.bessel_transform import bessel_integral
 from atomic_femdvr.femdvr import FEDVR_Basis
 
-_L_LETTERS = 'spdfgh'
+_L_LETTERS = 'spdfghi'  # spectroscopic letters for l = 0..6
 
 #----------------------------------------------------------
 def write_wfc_pyimpurity(basis: FEDVR_Basis, psi: np.ndarray,

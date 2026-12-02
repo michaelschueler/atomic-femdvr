@@ -56,6 +56,16 @@ def test_write_ao_grid_hdf5(tmp_path: Path) -> None:
             assert norm == pytest.approx(1.0, abs=2 * tol + 1e-12)
 
 
+def test_write_ao_grid_hdf5_label_l6(tmp_path: Path) -> None:
+    """Channels up to l = 6 get a spectroscopic letter ("i" for l = 6)."""
+    rs = np.logspace(-8, np.log10(40.0), 1001)
+    u = rs**7 * np.exp(-rs)
+    u /= np.sqrt((u**2 * rs).sum() * np.log(rs[1] / rs[0]))
+    write_ao_grid_hdf5(str(tmp_path / "x.h5"), "X", rs, [(6, 0, u)])
+    with h5py.File(tmp_path / "x.h5", "r") as f:
+        assert f["species/X/channels/0"].attrs["label"] == "i1"
+
+
 def test_write_ao_grid_hdf5_needs_log_grid(tmp_path: Path) -> None:
     rs = np.linspace(0.01, 20.0, 101)
     with pytest.raises(ValueError, match="logarithmic"):
