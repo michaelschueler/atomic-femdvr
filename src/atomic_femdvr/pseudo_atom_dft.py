@@ -343,6 +343,11 @@ class PseudoAtomDFT(AtomDFT):
             write_projector_file(self.basis, psi, elem, tag,
                                  out_dir=out_dir, output_format='hdf5')
 
+        if output.output_wfc_ao_grid:
+            write_projector_file(self.basis, psi, elem, tag, nr=output.qe_num_points,
+                                 rmin=output.qe_rmin, tail_tol=output.ao_grid_tail_tol,
+                                 out_dir=out_dir, output_format='ao_grid')
+
         if output.output_wfc_bessel:
             npoints = output.bessel_quad_npoints
             method = output.bessel_quad_method

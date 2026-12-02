@@ -50,6 +50,7 @@ class OutputInput(BaseModel):
     output_wfc_qe : bool = Field(default=False)
     output_wfc_hdf5 : bool = Field(default=False)
     output_wfc_bessel : bool = Field(default=False)
+    output_wfc_ao_grid : bool = Field(default=False)
     output_wfc_pyimpurity : bool = Field(default=False)
     output_dipole_moments : bool = Field(default=False)
     bessel_quad_npoints : int = Field(default=41, ge=3)
@@ -59,6 +60,8 @@ class OutputInput(BaseModel):
     bessel_nq: int = Field(default=201, ge=3)
     qe_num_points : int = Field(default=1001, ge=3)
     qe_rmin : float = Field(default=1.0e-8, gt=0.0)
+    ao_grid_tail_tol : float = Field(default=1.0e-10, gt=0.0, lt=1.0,
+        description="ao_grid output: the grid ends where the norm beyond it is below this for every orbital.")
 
     @field_validator("bessel_quad_method", mode="before")
     @classmethod
