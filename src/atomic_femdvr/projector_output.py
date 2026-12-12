@@ -6,7 +6,7 @@ import numpy as np
 from atomic_femdvr.bessel_transform import bessel_integral
 from atomic_femdvr.femdvr import FEDVR_Basis
 
-_L_LETTERS = 'spdfgh'
+_L_LETTERS = 'spdfghi'  # spectroscopic letters for l = 0..6
 
 #----------------------------------------------------------
 def write_wfc_pyimpurity(basis: FEDVR_Basis, psi: np.ndarray,
@@ -89,9 +89,21 @@ def write_projector_file(basis: FEDVR_Basis, phi: np.ndarray,
                          elem:str, tag:str, nr:int = 1001, rmin:float=1.0e-8,
                          bessel_method:str = 'simpson', bessel_npoints:int = 41,
                          qgrid:np.ndarray | None = None, rpow:int = 1,
-                         out_dir:str = './', output_format:str = 'qe') -> None:
+                         out_dir:str = './', output_format:str = 'qe',
+                         tail_tol:float = 1.0e-10) -> None:
 
-    if output_format.lower() == 'qe':
+    if output_format.lower() == 'ao_grid':
+        if nr % 2 == 0:
+            nr += 1
+        rs = np.logspace(np.log10(rmin), np.log10(basis.xp[-1]), nr)
+        lmax = phi.shape[0] - 1
+        nmax = phi.shape[1] - 1
+        channels = [(l, n, basis.interpolate(phi[l, n, :], rs))
+                    for l in range(lmax + 1) for n in range(nmax + 1)]
+        write_ao_grid_hdf5(os.path.join(out_dir, f"{elem}_{tag}_ao.h5"), elem, rs, channels,
+                           tail_tol=tail_tol)
+
+    elif output_format.lower() == 'qe':
         # Quantum ESPRESSO format
         lmax = phi.shape[0] - 1
         nmax = phi.shape[1] - 1
@@ -137,7 +149,8 @@ def write_projector_file(basis: FEDVR_Basis, phi: np.ndarray,
         write_bessel_hdf5(out_dir, elem, tag, phi_bessel, qgrid)
 
     else:
-        raise ValueError(f"Unknown output format: {output_format}. Supported formats are 'qe', 'hdf5', 'bessel'.")
+        raise ValueError(f"Unknown output format: {output_format}. "
+                         "Supported formats are 'qe', 'hdf5', 'ao_grid', 'bessel'.")
 
 #----------------------------------------------------------
 def write_projector_qe(out_dir:str, elem:str, tag:str, proj_l:list,
@@ -158,6 +171,86 @@ def write_projector_qe(out_dir:str, elem:str, tag:str, proj_l:list,
             for j in range(nproj):
                 s += f"{phi[j, i]} "
             f.write(s + "\n")
+#----------------------------------------------------------
+AO_GRID_FORMAT_VERSION = 1
+
+def ao_grid_cutoff_index(rab: np.ndarray, u: np.ndarray, tail_tol: float) -> int:
+    """
+    Index of the last grid point kept in the ao_grid output.
+
+    The grid ends at the first point i where, for every orbital, the norm beyond it,
+    sum_{j > i} u_j**2 rab_j, is below ``tail_tol``.
+
+    Parameters
+    ----------
+    rab      : integration weights of the radial grid, shape (nr,)
+    u        : orbitals u(r) = r R(r) on that grid, shape (nchan, nr)
+    tail_tol : largest norm allowed beyond the last kept point
+    """
+    w = np.atleast_2d(u)**2 * rab
+    # tail[:, i] = sum_{j > i} w[:, j]
+    tail = np.cumsum(w[:, ::-1], axis=1)[:, ::-1] - w
+    ok = np.all(tail < tail_tol, axis=0)
+    return int(np.argmax(ok)) if ok.any() else len(rab) - 1
+
+
+def write_ao_grid_hdf5(fname: str, elem: str, rs: np.ndarray,
+                       channels: list[tuple[int, int, np.ndarray]],
+                       tail_tol: float = 1.0e-10) -> None:
+    """
+    Write orbitals in the HDF5 format read by the ao_grid library (one species per file).
+
+    HDF5 layout
+    -----------
+    /                      attrs: format_version, length_unit = "bohr",
+                                  radial_convention = "u = r R(r)"
+    /species/{elem}/       attrs: symbol, tail_tol, generator
+        r       (nr)       logarithmic radial grid (bohr); r_c is its last point
+        rab     (nr)       integration weights dr = r d(ln r)
+        channels/{i}/      attrs: l, n (index within l, 0-based), label (e.g. "d1")
+            u   (nr)       u(r) = r R(r)
+
+    The input grid ``rs`` must be logarithmic. It is cut where every orbital's norm beyond
+    the last point drops below ``tail_tol`` (``ao_grid_cutoff_index``).
+
+    Parameters
+    ----------
+    fname    : output file
+    elem     : element symbol, used as the species name
+    rs       : logarithmic radial grid (bohr), shape (nr,)
+    channels : (l, n, u) per orbital, in the order ao_grid should use
+    tail_tol : largest norm allowed beyond the last grid point
+    """
+    from atomic_femdvr.version import VERSION
+
+    dlog = np.diff(np.log(rs))
+    if not np.allclose(dlog, dlog[0], rtol=1.0e-8):
+        raise ValueError("write_ao_grid_hdf5 needs a logarithmic radial grid")
+    rab = rs * dlog[0]
+    u_all = np.array([u for _, _, u in channels])
+    ic = ao_grid_cutoff_index(rab, u_all, tail_tol)
+    nr = ic + 1
+
+    with h5py.File(fname, 'w') as f:
+        f.attrs['format_version'] = AO_GRID_FORMAT_VERSION
+        f.attrs['length_unit'] = 'bohr'
+        f.attrs['radial_convention'] = 'u = r R(r)'
+        sp = f.create_group(f'species/{elem}')
+        sp.attrs['symbol'] = elem
+        sp.attrs['tail_tol'] = tail_tol
+        sp.attrs['generator'] = f'atomic_femdvr {VERSION}'
+        sp.create_dataset('r', data=rs[:nr])
+        sp.create_dataset('rab', data=rab[:nr])
+        for i, (l, n, u) in enumerate(channels):
+            ch = sp.create_group(f'channels/{i}')
+            ch.attrs['l'] = l
+            ch.attrs['n'] = n
+            ch.attrs['label'] = f'{_L_LETTERS[l]}{n + 1}'
+            ch.create_dataset('u', data=u[:nr])
+
+    norms = (u_all[:, :nr]**2 * rab[:nr]).sum(axis=1)
+    print(f"ao_grid output {fname}: r_c = {rs[ic]:.4f} bohr ({nr} points), "
+          f"norms {norms.min():.10f} .. {norms.max():.10f}")
 #----------------------------------------------------------
 def write_projector_hdf5(out_dir:str, elem:str, tag:str,
                          phi:np.ndarray, basis:FEDVR_Basis) -> None:

@@ -245,6 +245,14 @@ For all-electron atoms, ``h_min``, ``h_max`` and ``Rmax`` are scaled by
     * - ``output_wfc_hdf5``
       - ``false``
       - Write the orbitals on the FE-DVR grid (``*_wfc.h5``).
+    * - ``output_wfc_ao_grid``
+      - ``false``
+      - Write the orbitals u(r) = r R(r) on the logarithmic grid (``qe_num_points``, ``qe_rmin``) in
+        the HDF5 format of the ao_grid library (``*_ao.h5``), one species per file.
+    * - ``ao_grid_tail_tol``
+      - ``1e-10``
+      - The ao_grid grid ends at the first point beyond which the norm of every orbital is below
+        this value; that point is the cutoff radius r_c.
     * - ``output_wfc_bessel``
       - ``false``
       - Write the spherical Bessel transform of the orbitals (``*_bessel.h5``).
